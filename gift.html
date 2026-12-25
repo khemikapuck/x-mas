@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ของขวัญคริสต์มาส 🎄</title>
+<meta property="og:title" content="มีของขวัญมาส่งจ้า 🎁">
+<meta property="og:description" content="แตะเพื่อเปิดของขวัญคริสต์มาส 🎄">
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@600;700&display=swap" rel="stylesheet">
+<style>
+  html, body { margin: 0; height: 100%; background: #04050c; overflow: hidden; color: #f0f0fa;
+    font-family: "Sarabun", -apple-system, sans-serif; -webkit-tap-highlight-color: transparent; }
+  #c { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); }
+  #cover { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; text-align: center; cursor: pointer; z-index: 2;
+    background: radial-gradient(circle, rgba(4,5,12,.2), rgba(4,5,12,.85)); }
+  .gift { font-size: 110px; animation: wiggle 1.6s ease-in-out infinite; }
+  @keyframes wiggle { 0%,100% { transform: rotate(0) } 20% { transform: rotate(-10deg) }
+    40% { transform: rotate(10deg) } 60% { transform: rotate(-5deg) } 80% { transform: rotate(0) } }
+  #cover h1 { font-size: 26px; margin: 24px 0 8px; }
+  #cover p { opacity: .75; margin: 4px; }
+  #cover.open { animation: fadeout .8s forwards; }
+  @keyframes fadeout { to { opacity: 0; transform: scale(1.3); visibility: hidden; } }
+  #replay { position: fixed; left: 50%; bottom: 5vh; transform: translateX(-50%); display: none; z-index: 3;
+    font: 600 17px "Sarabun", sans-serif; color: #f0f0fa; background: rgba(255,255,255,.08);
+    border: 1px solid rgba(255,255,255,.3); border-radius: 999px; padding: 10px 24px; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="cover">
+  <div class="gift">🎁</div>
+  <h1 id="to"></h1>
+  <p>กดที่กล่องของขวัญ​ ญ​ ญ</p>
+  <p style="font-size:14px">🔊 เปิดเสียงด้วย ย ย ย</p>
+</div>
+<button id="replay">↻ ดูอีกครั้ง</button>
+
+<script>
+const TO_NAME   = "to you";
+const FROM_NAME = "from me";
+const MESSAGE   = "And this chistmas\ngift kindness, for \nthis is needed\nmore than anything 🎄"; 
+const SONG_FILE = "song.mp3";  
+const SONG_FROM = 0;           
+const LYRICS_OFFSET = 0;     
+
+// _____________________________________________
+// [วินาทีเริ่ม, วินาทีจบ, "เนื้อเพลง"] นับจากตอนแตะเปิดของขวัญ / อนิเมชันจบที่ 16 วิ
+const LYRICS = [
+  [16.5, 20.5, "I want you to know that I'm never leaving"],
+  [20.5, 23.5, "'Cause I'm Mrs. Snow, 'til death we'll be freezing"],
+  [23.5, 26.5, "Yeah, you are my home, my home for all seasons"],
+  [26.5, 30.5, "So come on, let's go"],
+  [30.5, 33.5, "Let's go below zero and hide from the sun"],
+  [33.5, 36.5, "I'll love you forever where we'll have some fun"],
+  [36.5, 40.5, "Yes, let's hit the North Pole and live happily"],
+  [40.5, 44.5, "Please don't cry no tears now it's Christmas baby"],
+  [44.5, 51.5, "My snowman and me,"],
+  [51.5, 58.5, "My snowman and me"],
+];
+// ______________________________________________
+const LYRIC_SIZE = 46;     // ขนาดเนื้อเพลง
+const LYRIC_Y = 470;       // ตำแหน่งเนื้อเพลงในลูกแก้ว (น้อย = สูงขึ้น)
+const LYRIC_COLOR = "rgb(245,245,250)";
+// =====================================================================
+
+const W = 1080, H = 1920, CW = 9, CH = 14, PANEL_Y = 1300;
+const GX = 540, GY = 640, GR = 410, GROUND_Y = 1040;
+const LYRIC_MAXW = 600, LYRIC_FADE = 0.35;
+const DEBUG = location.hash === "#debug";
+
+const BG = "#04050c";
+const WHITE = [240, 240, 250], RING_GREY = [172, 174, 188];
+const GREEN_HAT = [0, 150, 70], GREEN_HAT2 = [0, 175, 85];
+const GOLD = [201, 168, 106], GOLD_BRIGHT = [255, 215, 0];
+const RED = [230, 50, 50], ORANGE = [255, 140, 0], BROWN = [150, 90, 40], EYE = [120, 120, 135];
+const BLUE1 = [60, 95, 215], BLUE2 = [35, 60, 165];
+const TREE_GREENS = [[34, 139, 34], [46, 170, 70], [60, 190, 90], [25, 115, 45], [80, 165, 60]];
+const ORNAMENTS = [RED, GOLD_BRIGHT, ORANGE, WHITE];
+
+const T_RING = [0, 3], T_BASE = [1.5, 4], T_BIG = [3.5, 10.5], T_SMALL = [5.5, 11.5];
+const T_DETAIL = [10.5, 13.5], T_TREES_L = [12, 15.1], T_TREES_R = [12.3, 15.4];
+const ANIM_END = 16, FALL = 1.4, POP = 0.3;
+const END_T = Math.max(ANIM_END, ...LYRICS.map(l => l[1] + LYRICS_OFFSET)) + 0.8;
+
+const MONO = '"DejaVu Sans Mono", Menlo, Consolas, monospace';
+const LFONT = 'Sarabun, "Noto Sans Thai", -apple-system, sans-serif';
+const FONT = "15px " + MONO, FONT_B = "bold 15px " + MONO;
+
+// ---------- helpers ----------
+function mulberry(seed) { return function () { seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+  let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+  return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const rnd = mulberry(7);
+const rand = (a, b) => a + (b - a) * rnd();
+const randint = (a, b) => Math.floor(rand(a, b + 1));
+const choice = a => a[Math.floor(rnd() * a.length)];
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+const easeOut = x => 1 - Math.pow(1 - clamp(x), 3);
+const lerp = (c1, c2, a) => c1.map((v, i) => Math.trunc(v + (c2[i] - v) * a));
+const scale = (c, a) => c.map(v => Math.trunc(v * a));
+const jitter = (c, n = 15) => c.map(v => Math.max(0, Math.min(255, v + randint(-n, n))));
+const css = c => `rgb(${c[0]},${c[1]},${c[2]})`;
+const Cf = x => Math.floor(x / CW), Rf = y => Math.floor(y / CH);
+
+// ---------- cells ----------
+const cells = [], grid = new Map();
+function add(col, row, ch, color, t, z, mode = "pop", bold = false) {
+  const key = col + "," + row, olds = grid.get(key) || [];
+  if (olds.some(o => o.z > z)) return;
+  for (const o of olds) o.until = Math.min(o.until, t + 0.15);
+  const y = row * CH, dy = Math.min(rand(260, 560), y - (GY - GR + 50));
+  const cell = { x: col * CW, y, ch, col: color, css: css(color), t, z, m: mode, b: bold,
+                 until: 1e9, dy: Math.max(dy, 40), ph: rand(0, 6.283) };
+  cells.push(cell); olds.push(cell); grid.set(key, olds);
+}
+function put(col, row, text, color, t, stagger = 0.04) {
+  [...text].forEach((ch, i) => {
+    if (ch !== " ") add(col + i, row, ch, typeof color === "function" ? color(ch) : color, t + i * stagger, 4, "pop", true);
+  });
+}
+function ellipseCells(cx, cy, rx, ry) {
+  const out = [];
+  for (let r = Rf(cy - ry); r <= Rf(cy + ry); r++)
+    for (let c = Cf(cx - rx); c <= Cf(cx + rx); c++) {
+      const px = c * CW + CW / 2, py = r * CH + CH / 2;
+      if (((px - cx) / rx) ** 2 + ((py - cy) / ry) ** 2 <= 1 + rand(-0.08, 0.04)) out.push([c, r]);
+    }
+  return out;
+}
+function snowBody(balls, t0, t1) {
+  const pts = new Map();
+  for (const b of balls) for (const [c, r] of ellipseCells(...b)) pts.set(c + "," + r, [c, r]);
+  const rows = [...pts.values()].map(p => p[1]);
+  const rmin = Math.min(...rows), rmax = Math.max(...rows), span = t1 - t0 - FALL - 0.4;
+  for (const [c, r] of pts.values()) {
+    const prog = (rmax - r) / Math.max(1, rmax - rmin);
+    const g = randint(200, 250);
+    add(c, r, choice("ooo00O..**"), [g, g, Math.min(255, g + 8)], t0 + FALL + prog * span + rand(0, 0.4), 3, "fall");
+  }
+}
+
+// ---------- scene ----------
+function buildRing() {
+  const [t0, t1] = T_RING, phiMin = 0.27, n = Math.floor((Math.PI - phiMin) * GR / 15), seen = new Set();
+  for (let i = 0; i <= n; i++) {
+    const phi = phiMin + (Math.PI - phiMin) * i / n, t = t0 + (t1 - t0) * i / n;
+    for (const side of [-1, 1]) {
+      const c = Cf(GX + side * GR * Math.sin(phi)), r = Rf(GY + GR * Math.cos(phi)), k = c + "," + r;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      add(c, r, choice("oooooo0O*."), jitter(RING_GREY, 20), t, 1);
+    }
+  }
+}
+function buildBase() {
+  const [t0, t1] = T_BASE, top = Rf(1050), rows = 10, mid = Cf(GX);
+  for (let k = 0; k < rows; k++) {
+    const r = top + 1 + k, frac = k / (rows - 1), hw = 185 + 55 * frac, c0 = Cf(GX - hw), c1 = Cf(GX + hw);
+    for (let c = c0; c <= c1; c++) {
+      const t = t0 + (rows - 1 - k) / rows * (t1 - t0 - 0.6) + Math.abs(c - mid) / (c1 - c0) * 0.5;
+      add(c, r, "#", jitter(lerp(BLUE1, BLUE2, frac), 18), t, 3);
+    }
+  }
+  for (let c = Cf(GX - 180); c <= Cf(GX + 180); c++) add(c, top, "=", jitter(GOLD, 12), t1 - 0.3 + Math.abs(c - mid) * 0.01, 3);
+}
+function buildBigSnowman() {
+  snowBody([[439, 760, 85, 45], [444, 869, 121, 42], [433, 977, 148, 66]], ...T_BIG);
+  const d0 = T_DETAIL[0], hc = Cf(439);
+  put(hc - 3, 53, "●", EYE, d0); put(hc + 3, 53, "●", EYE, d0 + 0.1); put(hc, 54, ">>>", ORANGE, d0 + 0.3);
+  put(hc - 7, 50, "==============", GREEN_HAT2, d0 + 0.8, 0.02);
+  put(hc - 5, 49, "==========", GOLD, d0 + 1.0, 0.02);
+  [48, 47, 46].forEach((r, k) => put(hc - 5, r, "##########", k % 2 ? GREEN_HAT : GREEN_HAT2, d0 + 1.15 + k * 0.12, 0.02));
+  put(hc - 7, 58, "=====<<●>>=====", ch => ch === "●" ? GOLD_BRIGHT : RED, d0 + 1.6, 0.03);
+  for (const r of [59, 60, 61]) put(hc + 4, r, "|", RED, d0 + 2.0 + (r - 59) * 0.08);
+  put(hc - 1, 61, "●", GOLD_BRIGHT, d0 + 2.2); put(hc - 1, 63, "●", GOLD_BRIGHT, d0 + 2.3);
+  for (let i = 0; i < 5; i++) { put(34 - i, 62 - i, "\\", BROWN, d0 + 2.4 + i * 0.05); put(63 + i, 62 - i, "/", BROWN, d0 + 2.4 + i * 0.05); }
+  put(29, 57, "\\|/", BROWN, d0 + 2.7); put(66, 57, "\\|/", BROWN, d0 + 2.7);
+}
+function buildSmallSnowman() {
+  snowBody([[720, 872, 48, 24], [722, 978, 85, 62]], ...T_SMALL);
+  const d0 = T_DETAIL[0], sc = Cf(721);
+  put(sc - 2, 61, "●", EYE, d0 + 0.2); put(sc + 2, 61, "●", EYE, d0 + 0.3); put(sc, 62, ">>", ORANGE, d0 + 0.5);
+  put(sc - 5, 59, "===========", RED, d0 + 0.9, 0.02);
+  put(sc - 4, 58, "#########", RED, d0 + 1.05, 0.02);
+  put(sc - 3, 57, "#######", RED, d0 + 1.15, 0.02);
+  put(sc - 2, 56, "#####", RED, d0 + 1.25, 0.02);
+  put(sc, 55, "*", WHITE, d0 + 1.4);
+  put(sc - 4, 64, "=========", RED, d0 + 1.7, 0.03);
+  put(sc + 3, 65, "|", RED, d0 + 2.0); put(sc + 3, 66, "|", RED, d0 + 2.1);
+  for (let i = 0; i < 4; i++) { put(71 - i, 67 - i, "\\", BROWN, d0 + 2.4 + i * 0.05); put(89 + i, 67 - i, "/", BROWN, d0 + 2.4 + i * 0.05); }
+  put(67, 63, "\\|/", BROWN, d0 + 2.65); put(91, 63, "\\|/", BROWN, d0 + 2.65);
+}
+function buildTree(cc, t0, t1) {
+  const top = 50, bot = 72;
+  for (const r of [73, 74, 75]) for (let c = cc - 2; c <= cc + 2; c++) add(c, r, "#", jitter(BROWN, 12), t0 + (75 - r) * 0.12, 2);
+  for (let r = top; r <= bot; r++) {
+    const k = r - top, hw = Math.max(0.5, (1 + k / (bot - top) * 9.5) * (0.72 + 0.28 * ((k % 6) / 5)));
+    const prog = (bot - r) / (bot - top);
+    for (let c = Math.trunc(cc - hw); c <= Math.trunc(cc + hw); c++) {
+      const t = t0 + 0.5 + prog * (t1 - t0 - 0.9) + rand(0, 0.2);
+      if (rnd() < 0.08) add(c, r, choice("o@*"), choice(ORNAMENTS), t, 2, "pop", true);
+      else add(c, r, choice("&&@@XX%%#o"), jitter(choice(TREE_GREENS), 15), t, 2);
+    }
+  }
+  add(cc, top - 1, "*", GOLD_BRIGHT, t1 - 0.3, 2, "pop", true);
+}
+buildRing(); buildBase(); buildBigSnowman(); buildSmallSnowman();
+buildTree(Cf(248), ...T_TREES_L); buildTree(Cf(893), ...T_TREES_R);
+
+const STARS = Array.from({ length: 230 }, () => [rand(0, W), rand(0, PANEL_Y - 10),
+  choice([1, 1, 1, 1.3, 2]), rand(0.25, 1), rand(0.5, 2.5), rand(0, 6.283)]);
+const FLAKES = Array.from({ length: 70 }, () => ({ x: rand(GX - GR + 30, GX + GR - 30), off: rnd(),
+  sp: rand(40, 90), ph: rand(0, 6.283), r: choice([1.5, 2, 2, 2.5, 3]), b: rand(0.6, 1) }));
+const SNOW_TOP = GY - GR + 20, SNOW_SPAN = GROUND_Y - SNOW_TOP;
+
+function dot(c, x, y, r, color) { c.fillStyle = color; c.beginPath(); c.arc(x, y, r, 0, 6.2832); c.fill(); }
+function drawStars(c, t) {
+  for (const [x, y, r, b, w, ph] of STARS) dot(c, x, y, r, css(scale(WHITE, b * (0.55 + 0.45 * Math.sin(t * w + ph)))));
+}
+function drawSnowfall(c, t) {
+  for (const f of FLAKES) {
+    const y = SNOW_TOP + ((f.off * SNOW_SPAN + t * f.sp) % SNOW_SPAN);
+    const x = f.x + 14 * Math.sin(t * 0.7 + f.ph);
+    if ((x - GX) ** 2 + (y - GY) ** 2 > (GR - 18) ** 2) continue;
+    dot(c, x, y, f.r, css(scale(WHITE, f.b)));
+  }
+}
+function drawCells(c, t) {
+  let cur = "";
+  for (const cl of cells) {
+    if (t >= cl.until) continue;
+    const f = cl.b ? FONT_B : FONT;
+    if (f !== cur) { c.font = f; cur = f; }
+    if (cl.m === "fall") {
+      const land = cl.t;
+      if (t < land - FALL) continue;
+      if (t < land) {
+        const p = (t - (land - FALL)) / FALL;
+        c.fillStyle = css(WHITE);
+        c.fillText(p < 0.85 ? "*" : cl.ch, cl.x + 7 * Math.sin(cl.ph + p * 5) * (1 - p), cl.y - cl.dy * (1 - p * p));
+      } else { c.fillStyle = cl.css; c.fillText(cl.ch, cl.x, cl.y); }
+    } else {
+      const a = (t - cl.t) / POP;
+      if (a <= 0) continue;
+      c.fillStyle = a >= 1 ? cl.css : css(scale(lerp(WHITE, cl.col, a), a));
+      c.fillText(cl.ch, cl.x, cl.y);
+    }
+  }
+}
+
+// ---------- code panel ----------
+const CODE = `"""
+snowglobe.py
+ASCII snow globe: the ring draws itself, the base fills,
+snow falls and piles into two snowmen, trees grow behind.
+"""
+import math
+import random
+
+W, H = 1080, 1920
+FPS = 30
+CW, CH = 9, 14
+GX, GY = 540, 640          # globe centre
+GR = 410                   # globe radius
+WHITE = (240, 240, 250)
+GREEN_HAT = (0, 150, 70)
+GOLD = (201, 168, 106)     # Cheezy gold
+RED = (230, 50, 50)
+BLUE1 = (60, 95, 215)
+
+def build_ring():
+    for i in range(n + 1):
+        phi = phi_min + (math.pi - phi_min) * i / n
+        for side in (-1, 1):
+            x = GX + side * GR * math.sin(phi)
+            y = GY + GR * math.cos(phi)
+            add(x, y, random.choice("oO0*."), t=i / n)
+
+def build_snowman(balls, t0, t1):
+    for c, r in sorted(cells_in(balls)):
+        t = t0 + FALL + (rmax - r) / span
+        add(c, r, random.choice("ooo00O..**"), mode="fall")
+
+def build_tree(cc, t0, t1):
+    for r in range(top, bot + 1):
+        hw = 1 + (r - top) / (bot - top) * 9.5
+        grow(cc, r, hw, TREE_GREENS)
+
+build_ring()
+build_base()
+build_snowman(BIG, 3.5, 10.5)
+build_snowman(SMALL, 5.5, 11.5)
+build_tree(27, 12.0, 15.1)
+build_tree(99, 12.3, 15.4)
+render("merry-christmas")`;
+const SRC = CODE.split("\n"), CUM = [0];
+for (const l of SRC) CUM.push(CUM[CUM.length - 1] + l.length + 1);
+const CPS = CUM[CUM.length - 1] / (ANIM_END - 1.5), LINE_H = 27;
+const KW = new Set(["def", "for", "in", "import", "from", "return", "if", "else", "and", "or", "not", "None", "True", "False"]);
+const TOK = { com: "rgb(115,145,125)", str: "rgb(230,150,120)", num: "rgb(230,170,110)", kw: "rgb(200,130,230)",
+              const: "rgb(130,190,255)", name: "rgb(215,220,235)", op: "rgb(180,185,200)" };
+const TOKEN_RE = /(#.*)|("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)|(\d+(?:\.\d+)?)|([A-Za-z_]\w*)|(\s+)|(.)/g;
+let CODE_CW = 12.6;
+
+function drawPanel(c, t, alpha) {
+  const ph = H - PANEL_Y, fy = ph - 100, UI = "22px " + MONO;
+  c.save(); c.globalAlpha = alpha; c.translate(0, PANEL_Y);
+  c.fillStyle = "rgb(27,28,45)"; c.fillRect(0, 0, W, ph);
+  c.fillStyle = "rgb(37,39,60)"; c.fillRect(0, 0, W, 46);
+  c.font = UI; c.fillStyle = "rgb(205,210,225)"; c.fillText("snowglobe.py", 18, 11);
+  const nVis = Math.floor((fy - 66) / LINE_H);
+  const typed = Math.min(Math.floor(Math.max(0, t - 0.3) * CPS), CUM[CUM.length - 1] - 1);
+  let li = 0; while (li + 1 < CUM.length && CUM[li + 1] <= typed) li++;
+  li = Math.min(li, SRC.length - 1);
+  const part = typed - CUM[li];
+  c.font = "21px " + MONO;
+  let y = 58;
+  for (let i = Math.max(0, li - nVis + 1); i <= li; i++) {
+    const line = i < li ? SRC[i] : SRC[i].slice(0, part);
+    let x = 18, m; TOKEN_RE.lastIndex = 0;
+    while ((m = TOKEN_RE.exec(line)) && m[0].length) {
+      const [tok, com, s, num, name, ws] = m;
+      const kind = com ? "com" : s ? "str" : num ? "num" : name ? (KW.has(name) ? "kw" : name === name.toUpperCase() ? "const" : "name") : ws ? "ws" : "op";
+      if (kind !== "ws") { c.fillStyle = TOK[kind]; c.fillText(tok, x, y); }
+      x += CODE_CW * tok.length;
+    }
+    if (i === li && Math.floor(t * 2) % 2 === 0) { c.fillStyle = "rgb(230,230,240)"; c.fillRect(x, y + 2, CODE_CW, LINE_H - 5); }
+    y += LINE_H;
+  }
+  c.fillStyle = "rgb(37,39,60)"; c.fillRect(0, fy, W, 46);
+  c.font = UI; c.fillStyle = "rgb(205,210,225)"; c.fillText("snowglobe.py", 18, fy + 11);
+  const status = t < ANIM_END ? "running · 30 fps" : "done · 30 fps", sw = c.measureText(status).width;
+  c.fillText(status, W - 18 - sw, fy + 11);
+  dot(c, W - 18 - sw - 20, fy + 23, 7, "rgb(240,180,40)");
+  const x1 = 30 + (W - 60) * clamp(t / ANIM_END);
+  c.fillStyle = "rgb(70,72,92)"; c.fillRect(30, fy + 66, W - 60, 6);
+  c.fillStyle = "rgb(235,235,245)"; c.fillRect(30, fy + 66, Math.max(1, x1 - 30), 6);
+  dot(c, x1, fy + 69, 10, "rgb(250,250,255)");
+  c.restore();
+}
+
+// ---------- lyrics / text ----------
+const SEG = (window.Intl && Intl.Segmenter) ? new Intl.Segmenter("th", { granularity: "word" }) : null;
+const pieces = s => SEG ? Array.from(SEG.segment(s), x => x.segment) : s.split(/(\s+)/);
+function wrap(c, text, maxW) {
+  const out = [];
+  for (const para of text.split("\n")) {
+    let line = "";
+    for (const p of pieces(para)) {
+      const test = line + p;
+      if (line.trim() && c.measureText(test.trim()).width > maxW) { out.push(line.trim()); line = p.trimStart(); }
+      else line = test;
+    }
+    out.push(line.trim());
+  }
+  return out;
+}
+function drawBlock(c, text, cy, alpha, size, color) {
+  let lines;
+  for (;;) {
+    c.font = `700 ${size}px ${LFONT}`;
+    lines = wrap(c, text, LYRIC_MAXW);
+    if (lines.length <= 3 || size <= 26) break;
+    size -= 4;
+  }
+  const lh = size * 1.4;
+  let y = cy - (lines.length - 1) * lh / 2;
+  c.save(); c.globalAlpha = alpha; c.textAlign = "center"; c.textBaseline = "middle";
+  c.fillStyle = color; c.shadowColor = "rgba(0,0,0,0.95)"; c.shadowBlur = 16 * K;
+  for (const l of lines) { c.fillText(l, W / 2, y); y += lh; }
+  c.restore();
+}
+function drawLyrics(c, t) {
+  for (const [s0, e0, text] of LYRICS) {
+    const s = s0 + LYRICS_OFFSET, e = e0 + LYRICS_OFFSET;
+    if (!text.trim() || t < s || t > e) continue;
+    const aIn = easeOut((t - s) / LYRIC_FADE), a = Math.min(aIn, clamp((e - t) / LYRIC_FADE));
+    drawBlock(c, text, LYRIC_Y + (1 - aIn) * 20, a, LYRIC_SIZE, LYRIC_COLOR);
+  }
+}
+function drawGreeting(c, a) {
+  c.save(); c.globalAlpha = a; c.textAlign = "center"; c.textBaseline = "middle";
+  c.font = "22px " + MONO; c.fillStyle = "rgb(150,152,170)";
+  c.fillText("*  .  o  .  *  .  o  .  *", W / 2, 1400);
+  c.font = "bold 66px " + MONO; c.fillStyle = css(GOLD_BRIGHT);
+  c.fillText("Merry Christmas", W / 2, 1490);
+  c.font = `600 40px ${LFONT}`; c.fillStyle = "rgb(220,222,235)";
+  c.fillText(`${FROM_NAME}  ·  ${TO_NAME}`, W / 2, 1590);
+  c.restore();
+}
+
+// ---------- canvas ----------
+const cv = document.getElementById("c"), ctx = cv.getContext("2d");
+let K = 1, cache = null;
+function resize() {
+  const s = Math.min(innerWidth / W, innerHeight / H), dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+  cv.style.width = W * s + "px"; cv.style.height = H * s + "px";
+  cv.width = Math.round(W * s * dpr); cv.height = Math.round(H * s * dpr);
+  K = cv.width / W; cache = null;
+  ctx.font = "21px " + MONO; CODE_CW = ctx.measureText("M").width;
+}
+addEventListener("resize", resize); resize();
+function buildCache() {
+  cache = document.createElement("canvas"); cache.width = cv.width; cache.height = cv.height;
+  const c = cache.getContext("2d"); c.setTransform(K, 0, 0, K, 0, 0); c.textBaseline = "top";
+  drawCells(c, ANIM_END + 5);
+}
+
+// ---------- audio + time ----------
+const audio = new Audio(SONG_FILE);
+audio.preload = "auto";
+let audioOK = true, started = false, startAt = 16.5;
+audio.addEventListener("error", () => { audioOK = false; });
+audio.addEventListener("loadedmetadata", () => { if (SONG_FROM && audio.currentTime < SONG_FROM - 0.5) audio.currentTime = SONG_FROM; });
+const MUSIC_AT = LYRICS[0][0] + LYRICS_OFFSET;   // เวลาที่ให้เพลงเริ่ม
+let musicOn = false;
+
+function start() {
+  started = true; musicOn = false; startAt = performance.now();
+  document.getElementById("replay").style.display = "none";
+  if (audioOK) {
+    // เล่นแบบปิดเสียงตั้งแต่ตอนแตะ เพื่อให้มือถือ (โดยเฉพาะ iPhone) ยอมให้เปิดเสียงทีหลัง
+    audio.muted = true;
+    try { audio.currentTime = SONG_FROM; } catch (e) {}
+    audio.play().catch(() => {});
+  }
+}
+
+function playMusic() {
+  musicOn = true;
+  try { audio.currentTime = SONG_FROM; } catch (e) {}
+  audio.muted = false;
+  audio.play().catch(() => {});
+}
+
+function getT() {
+  let t = (performance.now() - startAt) / 1000;
+  if (audioOK && musicOn && !audio.paused && !audio.ended) {
+    const at = audio.currentTime - SONG_FROM + MUSIC_AT;
+    if (Math.abs(at - t) > 0.12) { startAt = performance.now() - at * 1000; t = at; }
+  }
+  return t;
+}
+
+document.getElementById("to").textContent = TO_NAME;
+document.getElementById("cover").addEventListener("click", e => {
+  e.currentTarget.classList.add("open");
+  start();
+});
+document.getElementById("replay").addEventListener("click", start);
+
+// ---------- loop ----------
+function frame() {
+  requestAnimationFrame(frame);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = BG; ctx.fillRect(0, 0, cv.width, cv.height);
+  ctx.setTransform(K, 0, 0, K, 0, 0); ctx.textBaseline = "top";
+  if (!started) { drawStars(ctx, performance.now() / 1000); return; }
+  const t = getT();
+  if (audioOK && !musicOn && t >= MUSIC_AT) playMusic();
+  drawStars(ctx, t);
+  if (t >= ANIM_END) {
+    if (!cache) buildCache();
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(cache, 0, 0); ctx.setTransform(K, 0, 0, K, 0, 0);
+  } else drawCells(ctx, t);
+  drawSnowfall(ctx, t);
+  const fade = clamp((t - ANIM_END) / 0.8);
+  if (fade < 1) drawPanel(ctx, t, 1 - fade);
+  const g = clamp((t - ANIM_END - 0.6) / 1.2);
+  if (g > 0) drawGreeting(ctx, g);
+  drawLyrics(ctx, t);
+  const m = clamp((t - END_T) / 1.2);
+  if (m > 0) drawBlock(ctx, MESSAGE, LYRIC_Y, m, 58, "rgb(255,226,150)");
+  if (t > END_T + 1.5) document.getElementById("replay").style.display = "block";
+  if (DEBUG) {
+    ctx.font = "bold 34px " + MONO; ctx.fillStyle = "#ff0"; ctx.textBaseline = "top"; ctx.textAlign = "left";
+    ctx.fillText(t.toFixed(1) + "s  (song " + (t + SONG_FROM).toFixed(1) + "s)", 20, 20);
+    if (!audioOK) { ctx.fillStyle = "#f55"; ctx.fillText("song file not found: " + SONG_FILE, 20, 64); }
+  }
+}
+frame();
+</script>
+</body>
+</html>
