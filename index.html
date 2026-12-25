@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>ของขวัญคริสต์มาส 🎄</title>
-<meta property="og:title" content="for you 🎁">
+<meta property="og:title" content="to you 🎁">
 <meta property="og:description" content="open the present 🎄">
 <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@600;700&display=swap" rel="stylesheet">
 <style>
@@ -39,7 +39,7 @@
 <script>
 const TO_NAME   = "to you";
 const FROM_NAME = "from me";
-const MESSAGE   = "And this chistmas\ngift kindness, for \nthis is needed\nmore than anything 🎄"; 
+const MESSAGE   = "And this Christmas\ngift kindness, for \nthis is needed\nmore than anything 🎄"; 
 const SONG_FILE = "song.mp3";  
 const SONG_FROM = 0;           
 const LYRICS_OFFSET = 0;     
@@ -408,40 +408,38 @@ function buildCache() {
 }
 
 // ---------- audio + time ----------
-const audio = new Audio(SONG_FILE);
-audio.preload = "auto";
-let audioOK = true, started = false, startAt = 16.5;
-audio.addEventListener("error", () => { audioOK = false; });
-audio.addEventListener("loadedmetadata", () => { if (SONG_FROM && audio.currentTime < SONG_FROM - 0.5) audio.currentTime = SONG_FROM; });
 const MUSIC_AT = LYRICS[0][0] + LYRICS_OFFSET;   // เวลาที่ให้เพลงเริ่ม
-let musicOn = false;
+const AC = window.AudioContext || window.webkitAudioContext;
+const actx = new AC();
+let audioOK = true, started = false, startAt = 0, buffer = null, source = null;
+// ให้ iPhone/iPad เล่นเสียงได้แม้เปิดโหมดเงียบ (iOS รุ่นที่รองรับ)
+try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {}
 
+fetch(SONG_FILE)
+  .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+  .then(d => new Promise((ok, no) => actx.decodeAudioData(d, ok, no)))
+  .then(b => { buffer = b; if (started) schedule(); })
+  .catch(() => { audioOK = false; });
+
+function schedule() {
+  if (source) { try { source.stop(); } catch (e) {} }
+  source = actx.createBufferSource();
+  source.buffer = buffer;
+  source.connect(actx.destination);
+  const wait = MUSIC_AT - getT();
+  source.start(actx.currentTime + Math.max(0, wait), SONG_FROM + Math.max(0, -wait));
+}
 function start() {
-  started = true; musicOn = false; startAt = performance.now();
+  started = true; startAt = performance.now();
   document.getElementById("replay").style.display = "none";
-  if (audioOK) {
-    // เล่นแบบปิดเสียงตั้งแต่ตอนแตะ เพื่อให้มือถือ (โดยเฉพาะ iPhone) ยอมให้เปิดเสียงทีหลัง
-    audio.muted = true;
-    try { audio.currentTime = SONG_FROM; } catch (e) {}
-    audio.play().catch(() => {});
-  }
+  actx.resume();
+  // เสียงว่างสั้น ๆ ตอนแตะ เพื่อปลดล็อกเสียงบน iOS
+  const s = actx.createBufferSource();
+  s.buffer = actx.createBuffer(1, 1, 22050);
+  s.connect(actx.destination); s.start(0);
+  if (buffer) schedule();
 }
-
-function playMusic() {
-  musicOn = true;
-  try { audio.currentTime = SONG_FROM; } catch (e) {}
-  audio.muted = false;
-  audio.play().catch(() => {});
-}
-
-function getT() {
-  let t = (performance.now() - startAt) / 1000;
-  if (audioOK && musicOn && !audio.paused && !audio.ended) {
-    const at = audio.currentTime - SONG_FROM + MUSIC_AT;
-    if (Math.abs(at - t) > 0.12) { startAt = performance.now() - at * 1000; t = at; }
-  }
-  return t;
-}
+function getT() { return (performance.now() - startAt) / 1000; }
 
 document.getElementById("to").textContent = TO_NAME;
 document.getElementById("cover").addEventListener("click", e => {
@@ -457,7 +455,6 @@ function frame() {
   ctx.setTransform(K, 0, 0, K, 0, 0); ctx.textBaseline = "top";
   if (!started) { drawStars(ctx, performance.now() / 1000); return; }
   const t = getT();
-  if (audioOK && !musicOn && t >= MUSIC_AT) playMusic();
   drawStars(ctx, t);
   if (t >= ANIM_END) {
     if (!cache) buildCache();
